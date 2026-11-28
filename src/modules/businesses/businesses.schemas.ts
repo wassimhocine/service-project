@@ -15,6 +15,13 @@ const ianaTimezone = z
   .max(64)
   .refine(isValidTimeZone, "Invalid IANA timezone");
 
+const httpUrl = z
+  .string()
+  .trim()
+  .url("Must be a valid URL")
+  .max(2048, "URL is too long")
+  .refine((value) => /^https?:\/\//i.test(value), "URL must use http or https");
+
 export const createBusinessSchema = z.object({
   name: z.string().trim().min(1, "Name is required").max(200),
   slug: z
@@ -28,6 +35,8 @@ export const createBusinessSchema = z.object({
   email: z.string().trim().email("Invalid email address").max(320),
   phone: z.string().trim().min(1, "Phone number is required").max(30),
   address: z.string().trim().optional(),
+  logoUrl: httpUrl.nullable().optional(),
+  coverUrl: httpUrl.nullable().optional(),
   timezone: ianaTimezone.optional(),
   currency: z.string().trim().length(3, "Currency must be 3 characters").optional(),
 });
@@ -47,12 +56,22 @@ export const updateBusinessSchema = z.object({
   email: z.string().trim().email().max(320).optional(),
   phone: z.string().trim().min(1).max(30).optional(),
   address: z.string().trim().nullable().optional(),
+  logoUrl: httpUrl.nullable().optional(),
+  coverUrl: httpUrl.nullable().optional(),
   timezone: ianaTimezone.optional(),
   currency: z.string().trim().length(3).optional(),
   status: z.enum(["ACTIVE", "SUSPENDED"]).optional(),
 });
 
 export type UpdateBusinessInput = z.infer<typeof updateBusinessSchema>;
+
+export const listPublicBusinessesQuerySchema = z.object({
+  search: z.string().trim().optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+export type ListPublicBusinessesQueryInput = z.infer<typeof listPublicBusinessesQuerySchema>;
 
 export const addMemberSchema = z.object({
   email: z.string().trim().email("Invalid email address"),

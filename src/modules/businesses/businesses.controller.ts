@@ -40,3 +40,13 @@ export async function updateMember(req: Request, res: Response): Promise<void> {
   );
   res.status(200).json(result);
 }
+
+export async function listPublic(req: Request, res: Response): Promise<void> {
+  const result = await businessesService.listPublicBusinesses(req.query as any);
+  res.status(200).json(result);
+}
+
+export async function getPublicBySlug(req: Request, res: Response): Promise<void> {
+  const result = await businessesService.getPublicBusinessBySlug(req.params.slug as string);
+  res.status(200).json(result);
+}

@@ -131,7 +131,8 @@ export const openApiDocument = {
     { url: "/", description: "Unversioned alias" },
   ],
   tags: [
-    { name: "Auth", description: "Registration and login" },
+    { name: "Public", description: "Public read-only business directory and browsing" },
+    { name: "Auth", description: "Registration, login, and current user profile" },
     { name: "Businesses", description: "Business profiles and memberships" },
     { name: "Customers", description: "Customer records owned by a business" },
     { name: "Staff", description: "Staff memberships, service assignments and schedules" },
@@ -215,6 +216,8 @@ export const openApiDocument = {
           email: { type: "string", format: "email" },
           phone: { type: "string" },
           address: { type: "string", nullable: true },
+          logoUrl: { type: "string", format: "uri", nullable: true },
+          coverUrl: { type: "string", format: "uri", nullable: true },
           timezone: { type: "string" },
           currency: { type: "string" },
           status: { type: "string", enum: ["ACTIVE", "SUSPENDED"] },
@@ -222,6 +225,64 @@ export const openApiDocument = {
           updatedAt: { type: "string", format: "date-time" },
         },
       },
+      PublicBusiness: {
+        type: "object",
+        properties: {
+          id: uuid,
+          name: { type: "string" },
+          slug: { type: "string" },
+          description: { type: "string", nullable: true },
+          email: { type: "string", format: "email" },
+          phone: { type: "string" },
+          address: { type: "string", nullable: true },
+          logoUrl: { type: "string", format: "uri", nullable: true },
+          coverUrl: { type: "string", format: "uri", nullable: true },
+          timezone: { type: "string" },
+          currency: { type: "string" },
+          createdAt: { type: "string", format: "date-time" },
+          updatedAt: { type: "string", format: "date-time" },
+        },
+      },
+      PublicBusinessDetail: {
+        allOf: [
+          { $ref: "#/components/schemas/PublicBusiness" },
+          {
+            type: "object",
+            properties: {
+              services: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    id: uuid,
+                    name: { type: "string" },
+                    description: { type: "string", nullable: true },
+                    durationMinutes: { type: "integer" },
+                    price: { type: "string", example: "45.50" },
+                  },
+                },
+              },
+              workingHours: {
+                type: "array",
+                items: { $ref: "#/components/schemas/BusinessWorkingHoursEntry" },
+              },
+              staff: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    id: uuid,
+                    firstName: { type: "string" },
+                    lastName: { type: "string" },
+                    serviceIds: { type: "array", items: uuid },
+                  },
+                },
+              },
+            },
+          },
+        ],
+      },
+      PaginatedPublicBusinesses: paginated("#/components/schemas/PublicBusiness"),
       Membership: {
         type: "object",
         properties: {
@@ -427,6 +488,8 @@ export const openApiDocument = {
           email: { type: "string", format: "email" },
           phone: { type: "string", maxLength: 30 },
           address: { type: "string" },
+          logoUrl: { type: "string", format: "uri", nullable: true },
+          coverUrl: { type: "string", format: "uri", nullable: true },
           timezone: { type: "string", maxLength: 64, example: "Europe/London" },
           currency: { type: "string", minLength: 3, maxLength: 3, example: "USD" },
         },
@@ -440,6 +503,18 @@ export const openApiDocument = {
           email: { type: "string", format: "email" },
           phone: { type: "string", maxLength: 30 },
           address: { type: "string", nullable: true },
+          logoUrl: {
+            type: "string",
+            format: "uri",
+            nullable: true,
+            description: "Set to a valid http(s) URL to add/update, or null to remove",
+          },
+          coverUrl: {
+            type: "string",
+            format: "uri",
+            nullable: true,
+            description: "Set to a valid http(s) URL to add/update, or null to remove",
+          },
           timezone: { type: "string", maxLength: 64 },
           currency: { type: "string", minLength: 3, maxLength: 3 },
           status: { type: "string", enum: ["ACTIVE", "SUSPENDED"] },
@@ -650,6 +725,52 @@ export const openApiDocument = {
     },
   },
   paths: {
+    "/public/businesses": {
+      get: {
+        tags: ["Public"],
+        summary: "List active businesses for the public directory (paginated)",
+        security: [],
+        parameters: [
+          {
+            name: "search",
+            in: "query",
+            required: false,
+            description: "Case-insensitive search across name, description, and address",
+            schema: { type: "string" },
+          },
+          pageParam,
+          limitParam,
+        ],
+        responses: {
+          200: ok("Paginated public businesses", {
+            $ref: "#/components/schemas/PaginatedPublicBusinesses",
+          }),
+          400: { $ref: "#/components/responses/ValidationError" },
+        },
+      },
+    },
+    "/public/businesses/{slug}": {
+      parameters: [
+        {
+          name: "slug",
+          in: "path",
+          required: true,
+          description: "Unique business slug",
+          schema: { type: "string", example: "alpha-barber" },
+        },
+      ],
+      get: {
+        tags: ["Public"],
+        summary: "Get public browsing details for a business by slug",
+        security: [],
+        responses: {
+          200: ok("Public business profile with active services, working hours, and staff", {
+            $ref: "#/components/schemas/PublicBusinessDetail",
+          }),
+          404: { $ref: "#/components/responses/NotFound" },
+        },
+      },
+    },
     "/auth/register": {
       post: {
         tags: ["Auth"],

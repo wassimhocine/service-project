@@ -23,12 +23,33 @@ describe("Businesses Module", () => {
     });
     const userIds = testUsers.map((u) => u.id);
 
+    const testBusinesses = await prisma.business.findMany({
+      where: { email: { contains: "biz.test" } },
+      select: { id: true },
+    });
+    const businessIds = testBusinesses.map((b) => b.id);
+
+    if (businessIds.length > 0) {
+      await prisma.staffService.deleteMany({
+        where: { service: { businessId: { in: businessIds } } },
+      });
+      await prisma.service.deleteMany({
+        where: { businessId: { in: businessIds } },
+      });
+      await prisma.businessWorkingHours.deleteMany({
+        where: { businessId: { in: businessIds } },
+      });
+      await prisma.businessMembership.deleteMany({
+        where: { businessId: { in: businessIds } },
+      });
+      await prisma.business.deleteMany({
+        where: { id: { in: businessIds } },
+      });
+    }
+
     if (userIds.length > 0) {
       await prisma.businessMembership.deleteMany({
         where: { userId: { in: userIds } },
-      });
-      await prisma.business.deleteMany({
-        where: { email: { contains: "biz.test" } },
       });
       await prisma.user.deleteMany({
         where: { id: { in: userIds } },
@@ -382,6 +403,219 @@ describe("Businesses Module", () => {
       expect(demoteRes.status).toBe(409);
       expect(demoteRes.body.error.code).toBe("CONFLICT");
       expect(demoteRes.body.error.message).toContain("last active owner");
+    });
+  });
+
+  describe("Logo & Cover URL management", () => {
+    it("allows owner to create, update, and remove optional logoUrl and coverUrl", async () => {
+      const created = await request(app)
+        .post("/api/v1/businesses")
+        .set("Authorization", `Bearer ${ownerToken}`)
+        .send({
+          name: "Branded Studio",
+          slug: "branded-studio",
+          email: "brand@biz.test",
+          phone: "+1234567890",
+          logoUrl: "https://cdn.example.com/logo.png",
+          coverUrl: "https://cdn.example.com/cover.jpg",
+        });
+
+      expect(created.status).toBe(201);
+      expect(created.body.logoUrl).toBe("https://cdn.example.com/logo.png");
+      expect(created.body.coverUrl).toBe("https://cdn.example.com/cover.jpg");
+
+      const updated = await request(app)
+        .patch(`/api/v1/businesses/${created.body.id}`)
+        .set("Authorization", `Bearer ${ownerToken}`)
+        .send({
+          logoUrl: "https://cdn.example.com/logo-v2.png",
+          coverUrl: null,
+        });
+
+      expect(updated.status).toBe(200);
+      expect(updated.body.logoUrl).toBe("https://cdn.example.com/logo-v2.png");
+      expect(updated.body.coverUrl).toBeNull();
+
+      const removedLogo = await request(app)
+        .patch(`/api/v1/businesses/${created.body.id}`)
+        .set("Authorization", `Bearer ${ownerToken}`)
+        .send({ logoUrl: null });
+
+      expect(removedLogo.status).toBe(200);
+      expect(removedLogo.body.logoUrl).toBeNull();
+    });
+
+    it("rejects invalid or non-http(s) logoUrl / coverUrl values", async () => {
+      const invalid = await request(app)
+        .post("/api/v1/businesses")
+        .set("Authorization", `Bearer ${ownerToken}`)
+        .send({
+          name: "Bad URL Studio",
+          slug: "bad-url-studio",
+          email: "badurl@biz.test",
+          phone: "+1234567890",
+          logoUrl: "javascript:alert(1)",
+        });
+
+      expect(invalid.status).toBe(400);
+      expect(invalid.body.error.code).toBe("VALIDATION_ERROR");
+    });
+  });
+
+  describe("Public Business Directory & Browsing", () => {
+    let activeBizOneId: string;
+
+    beforeEach(async () => {
+      const biz1 = await request(app)
+        .post("/api/v1/businesses")
+        .set("Authorization", `Bearer ${ownerToken}`)
+        .send({
+          name: "Alpha Barber",
+          slug: "alpha-barber",
+          description: "Classic cuts and shaves",
+          email: "alpha@biz.test",
+          phone: "+1111111111",
+          address: "10 Main St",
+          logoUrl: "https://cdn.example.com/alpha-logo.png",
+          coverUrl: "https://cdn.example.com/alpha-cover.jpg",
+        });
+      activeBizOneId = biz1.body.id;
+
+      await request(app)
+        .post("/api/v1/businesses")
+        .set("Authorization", `Bearer ${ownerToken}`)
+        .send({
+          name: "Beta Spa",
+          slug: "beta-spa",
+          description: "Relaxing massages",
+          email: "beta@biz.test",
+          phone: "+2222222222",
+        });
+
+      const suspended = await request(app)
+        .post("/api/v1/businesses")
+        .set("Authorization", `Bearer ${ownerToken}`)
+        .send({
+          name: "Hidden Suspended Salon",
+          slug: "hidden-suspended",
+          email: "suspended@biz.test",
+          phone: "+3333333333",
+        });
+
+      await request(app)
+        .patch(`/api/v1/businesses/${suspended.body.id}`)
+        .set("Authorization", `Bearer ${ownerToken}`)
+        .send({ status: "SUSPENDED" });
+    });
+
+    it("lists active businesses publicly with pagination and search, excluding suspended ones", async () => {
+      const listRes = await request(app).get(
+        "/api/v1/public/businesses?search=biz&page=1&limit=10"
+      );
+      expect(listRes.status).toBe(200);
+      expect(listRes.body).toHaveProperty("pagination");
+
+      const searchAlpha = await request(app).get(
+        "/api/v1/public/businesses?search=Alpha%20Barber&page=1&limit=10"
+      );
+      expect(searchAlpha.status).toBe(200);
+      expect(searchAlpha.body.data).toHaveLength(1);
+      expect(searchAlpha.body.data[0]).toMatchObject({
+        id: activeBizOneId,
+        name: "Alpha Barber",
+        slug: "alpha-barber",
+        logoUrl: "https://cdn.example.com/alpha-logo.png",
+        coverUrl: "https://cdn.example.com/alpha-cover.jpg",
+      });
+      expect(searchAlpha.body.data[0]).not.toHaveProperty("status");
+
+      const searchSuspended = await request(app).get(
+        "/api/v1/public/businesses?search=Hidden%20Suspended"
+      );
+      expect(searchSuspended.status).toBe(200);
+      expect(searchSuspended.body.data).toHaveLength(0);
+
+      const paginated = await request(app).get("/api/v1/public/businesses?page=1&limit=1");
+      expect(paginated.status).toBe(200);
+      expect(paginated.body.data).toHaveLength(1);
+      expect(paginated.body.pagination.limit).toBe(1);
+      expect(paginated.body.pagination.total).toBeGreaterThanOrEqual(2);
+    });
+
+    it("returns public business details by slug with active services, working hours, and staff", async () => {
+      const activeService = await prisma.service.create({
+        data: {
+          businessId: activeBizOneId,
+          name: "Fade Haircut",
+          durationMinutes: 30,
+          price: "25.00",
+          status: "ACTIVE",
+        },
+      });
+      await prisma.service.create({
+        data: {
+          businessId: activeBizOneId,
+          name: "Archived Service",
+          durationMinutes: 60,
+          price: "99.00",
+          status: "INACTIVE",
+        },
+      });
+
+      const staffRes = await request(app)
+        .post(`/api/v1/businesses/${activeBizOneId}/staff`)
+        .set("Authorization", `Bearer ${ownerToken}`)
+        .send({ email: staffEmail, status: "ACTIVE" });
+
+      await request(app)
+        .put(`/api/v1/businesses/${activeBizOneId}/staff/${staffRes.body.id}/services`)
+        .set("Authorization", `Bearer ${ownerToken}`)
+        .send({ serviceIds: [activeService.id] });
+
+      await request(app)
+        .put(`/api/v1/businesses/${activeBizOneId}/working-hours`)
+        .set("Authorization", `Bearer ${ownerToken}`)
+        .send({
+          schedule: [{ dayOfWeek: 1, startTime: "09:00", endTime: "18:00" }],
+        });
+
+      const res = await request(app).get("/api/v1/public/businesses/alpha-barber");
+
+      expect(res.status).toBe(200);
+      expect(res.body).toMatchObject({
+        id: activeBizOneId,
+        name: "Alpha Barber",
+        slug: "alpha-barber",
+        logoUrl: "https://cdn.example.com/alpha-logo.png",
+        coverUrl: "https://cdn.example.com/alpha-cover.jpg",
+      });
+      expect(res.body.services).toHaveLength(1);
+      expect(res.body.services[0].name).toBe("Fade Haircut");
+      expect(res.body.workingHours).toHaveLength(7);
+      expect(res.body.workingHours[1]).toMatchObject({
+        dayOfWeek: 1,
+        day: "Monday",
+        startTime: "09:00",
+        endTime: "18:00",
+        isClosed: false,
+      });
+      expect(res.body.staff).toEqual([
+        {
+          id: staffRes.body.id,
+          firstName: "Staff",
+          lastName: "User",
+          serviceIds: [activeService.id],
+        },
+      ]);
+      expect(res.body.staff[0]).not.toHaveProperty("email");
+    });
+
+    it("returns 404 for unknown slug or suspended business", async () => {
+      const missing = await request(app).get("/api/v1/public/businesses/does-not-exist");
+      expect(missing.status).toBe(404);
+
+      const suspended = await request(app).get("/api/v1/public/businesses/hidden-suspended");
+      expect(suspended.status).toBe(404);
     });
   });
 });

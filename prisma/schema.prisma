@@ -72,6 +72,8 @@ model Business {
   email              String                 @db.VarChar(320)
   phone              String                 @db.VarChar(30)
   address            String?                @db.Text
+  logoUrl            String?                @map("logo_url") @db.Text
+  coverUrl           String?                @map("cover_url") @db.Text
   timezone           String                 @default("UTC") @db.VarChar(64)
   currency           String                 @default("USD") @db.Char(3)
   status             BusinessStatus         @default(ACTIVE)

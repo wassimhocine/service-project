@@ -6,7 +6,10 @@ import swaggerUi from "swagger-ui-express";
 import { openApiDocument } from "./config/swagger.js";
 import { errorHandler, notFoundHandler } from "./middleware/index.js";
 import { authRouter } from "./modules/auth/auth.routes.js";
-import { businessesRouter } from "./modules/businesses/businesses.routes.js";
+import {
+  businessesRouter,
+  publicBusinessesRouter,
+} from "./modules/businesses/businesses.routes.js";
 import { logger } from "./utils/logger.js";
 
 export const app = express();
@@ -37,6 +40,8 @@ app.get("/health", (_request, response) => {
 });
 
 // API Routes
+app.use("/api/v1/public/businesses", publicBusinessesRouter);
+app.use("/public/businesses", publicBusinessesRouter);
 app.use("/api/v1/auth", authRouter);
 app.use("/auth", authRouter);
 app.use("/api/v1/businesses", businessesRouter);

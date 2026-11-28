@@ -1,3 +1,4 @@
+import type { BusinessWorkingHours, Prisma } from "@prisma/client";
 import { AppError } from "../../errors/index.js";
 import { prisma } from "../../infrastructure/prisma.js";
 import {
@@ -8,9 +9,56 @@ import {
 import type {
   AddMemberInput,
   CreateBusinessInput,
+  ListPublicBusinessesQueryInput,
   UpdateBusinessInput,
   UpdateMemberInput,
 } from "./businesses.schemas.js";
+
+const DEFAULT_WEEK = [0, 1, 2, 3, 4, 5, 6];
+const DAY_NAMES = [
+  "Sunday",
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+];
+
+const publicBusinessSelect = {
+  id: true,
+  name: true,
+  slug: true,
+  description: true,
+  email: true,
+  phone: true,
+  address: true,
+  logoUrl: true,
+  coverUrl: true,
+  timezone: true,
+  currency: true,
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.BusinessSelect;
+
+function formatTime(value: Date | null): string | null {
+  return value ? value.toISOString().slice(11, 16) : null;
+}
+
+function normalizeWorkingHours(rows: BusinessWorkingHours[]) {
+  return DEFAULT_WEEK.map((dayOfWeek) => {
+    const row = rows.find((entry) => entry.dayOfWeek === dayOfWeek);
+    const isClosed = !row || row.isClosed || !row.startTime || !row.endTime;
+
+    return {
+      dayOfWeek,
+      day: DAY_NAMES[dayOfWeek],
+      startTime: isClosed ? null : formatTime(row.startTime),
+      endTime: isClosed ? null : formatTime(row.endTime),
+      isClosed,
+    };
+  });
+}
 
 function generateSlug(name: string): string {
   const base = name
@@ -42,6 +90,8 @@ export async function createBusiness(userId: string, input: CreateBusinessInput)
         email: input.email.toLowerCase(),
         phone: input.phone,
         address: input.address,
+        logoUrl: input.logoUrl ?? null,
+        coverUrl: input.coverUrl ?? null,
         timezone: input.timezone ?? "UTC",
         currency: input.currency ?? "USD",
         status: "ACTIVE",
@@ -137,6 +187,8 @@ export async function updateBusiness(userId: string, businessId: string, input: 
       ...(input.email !== undefined && { email: input.email.toLowerCase() }),
       ...(input.phone !== undefined && { phone: input.phone }),
       ...(input.address !== undefined && { address: input.address }),
+      ...(input.logoUrl !== undefined && { logoUrl: input.logoUrl }),
+      ...(input.coverUrl !== undefined && { coverUrl: input.coverUrl }),
       ...(input.timezone !== undefined && { timezone: input.timezone }),
       ...(input.currency !== undefined && { currency: input.currency }),
       ...(input.status !== undefined && { status: input.status }),
@@ -286,4 +338,99 @@ export async function updateMember(
       },
     },
   });
+}
+
+export async function listPublicBusinesses(query: ListPublicBusinessesQueryInput) {
+  const where: Prisma.BusinessWhereInput = { status: "ACTIVE" };
+
+  if (query.search) {
+    const s = query.search;
+    where.OR = [
+      { name: { contains: s, mode: "insensitive" } },
+      { description: { contains: s, mode: "insensitive" } },
+      { address: { contains: s, mode: "insensitive" } },
+    ];
+  }
+
+  const skip = (query.page - 1) * query.limit;
+
+  const [total, data] = await Promise.all([
+    prisma.business.count({ where }),
+    prisma.business.findMany({
+      where,
+      select: publicBusinessSelect,
+      skip,
+      take: query.limit,
+      orderBy: { createdAt: "desc" },
+    }),
+  ]);
+
+  return {
+    data,
+    pagination: {
+      total,
+      page: query.page,
+      limit: query.limit,
+      totalPages: Math.ceil(total / query.limit),
+    },
+  };
+}
+
+export async function getPublicBusinessBySlug(slug: string) {
+  const business = await prisma.business.findUnique({
+    where: { slug: slug.toLowerCase() },
+    select: {
+      ...publicBusinessSelect,
+      status: true,
+      services: {
+        where: { status: "ACTIVE" },
+        select: {
+          id: true,
+          name: true,
+          description: true,
+          durationMinutes: true,
+          price: true,
+        },
+        orderBy: { name: "asc" },
+      },
+      workingHours: {
+        orderBy: { dayOfWeek: "asc" },
+      },
+      memberships: {
+        where: { role: "STAFF", status: "ACTIVE" },
+        select: {
+          id: true,
+          user: {
+            select: {
+              firstName: true,
+              lastName: true,
+            },
+          },
+          staffServices: {
+            select: {
+              serviceId: true,
+            },
+          },
+        },
+        orderBy: { createdAt: "asc" },
+      },
+    },
+  });
+
+  if (!business || business.status !== "ACTIVE") {
+    throw new AppError("Business not found", 404, "NOT_FOUND");
+  }
+
+  const { status: _status, workingHours, memberships, ...publicInfo } = business;
+
+  return {
+    ...publicInfo,
+    workingHours: normalizeWorkingHours(workingHours),
+    staff: memberships.map((member) => ({
+      id: member.id,
+      firstName: member.user.firstName,
+      lastName: member.user.lastName,
+      serviceIds: member.staffServices.map((entry) => entry.serviceId),
+    })),
+  };
 }

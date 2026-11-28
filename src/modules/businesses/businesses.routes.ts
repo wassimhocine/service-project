@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { authenticate, validateBody, validateParams } from "../../middleware/index.js";
+import { authenticate, validateBody, validateParams, validateQuery } from "../../middleware/index.js";
 import { uuidParams } from "../../utils/params.js";
 import { appointmentsRouter } from "../appointments/appointments.routes.js";
 import { customersRouter } from "../customers/customers.routes.js";
@@ -10,9 +10,19 @@ import * as businessesController from "./businesses.controller.js";
 import {
   addMemberSchema,
   createBusinessSchema,
+  listPublicBusinessesQuerySchema,
   updateBusinessSchema,
   updateMemberSchema,
 } from "./businesses.schemas.js";
+
+export const publicBusinessesRouter = Router();
+
+publicBusinessesRouter.get(
+  "/",
+  validateQuery(listPublicBusinessesQuerySchema),
+  businessesController.listPublic
+);
+publicBusinessesRouter.get("/:slug", businessesController.getPublicBySlug);
 
 export const businessesRouter = Router();
 
