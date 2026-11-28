@@ -44,6 +44,8 @@ const appointmentInclude = {
   },
 } satisfies Prisma.AppointmentInclude;
 
+// Appointment lifecycle state machine: terminal states (COMPLETED, CANCELLED,
+// NO_SHOW) have no outgoing transitions and cannot be reopened.
 const ALLOWED_TRANSITIONS: Record<AppointmentStatus, AppointmentStatus[]> = {
   PENDING: ["CONFIRMED", "CANCELLED"],
   CONFIRMED: ["COMPLETED", "CANCELLED", "NO_SHOW"],
@@ -57,6 +59,9 @@ type Actor =
   | { kind: "staff"; membershipId: string }
   | { kind: "customer"; userId: string };
 
+// Classifies the caller for a business: active OWNER/MANAGER -> "manager",
+// active STAFF -> "staff", no membership -> self-service "customer".
+// Suspended/invited memberships are rejected rather than downgraded to customer.
 async function resolveActor(userId: string, businessId: string): Promise<Actor> {
   const membership = await prisma.businessMembership.findUnique({
     where: {
@@ -77,6 +82,8 @@ async function resolveActor(userId: string, businessId: string): Promise<Actor> 
   return { kind: "customer", userId };
 }
 
+// Half-open interval overlap check: two ranges [startA, endA) and [startB, endB)
+// overlap iff startA < endB && endA > startB, which allows back-to-back bookings.
 async function assertNoOverlap(
   tx: Prisma.TransactionClient,
   businessId: string,
@@ -106,6 +113,9 @@ async function assertNoOverlap(
   }
 }
 
+// Runs booking/rescheduling inside a PostgreSQL Serializable transaction so
+// concurrent requests for the same slot cannot double-book; Prisma surfaces
+// serialization conflicts as P2034, which we map to 409 CONFLICT.
 async function runBookingTransaction<T>(
   fn: (tx: Prisma.TransactionClient) => Promise<T>
 ): Promise<T> {
@@ -160,6 +170,9 @@ async function validateBookingStaff(
   return staff;
 }
 
+// Finds or creates the business-scoped Customer record for an authenticated
+// self-service user. If a walk-in customer already exists with the same email,
+// links it to this user account instead of creating a duplicate.
 async function resolveCustomerForUser(
   tx: Prisma.TransactionClient,
   businessId: string,
@@ -292,6 +305,8 @@ async function selectStaffId(
     return requestedStaffId;
   }
 
+  // When no specific staffId is requested, pick the first active staff member
+  // who provides the service and is free during the requested window.
   const candidates = await tx.businessMembership.findMany({
     where: {
       businessId,
@@ -413,6 +428,8 @@ export async function createAppointment(
       endTime
     );
 
+    // Snapshot `durationMinutes` and `price` at booking time so later edits to
+    // the Service do not alter historical appointment records.
     return tx.appointment.create({
       data: {
         businessId,
@@ -576,6 +593,8 @@ export async function rescheduleAppointment(
     throw new AppError("Appointments must be scheduled in the future", 409, "CONFLICT");
   }
 
+  // Re-fetch and validate the appointment inside the Serializable transaction
+  // to prevent a TOCTOU race with a concurrent cancel or reschedule.
   return runBookingTransaction(async (tx) => {
     const appointment = await findAccessibleAppointment(actor, businessId, appointmentId, tx);
 

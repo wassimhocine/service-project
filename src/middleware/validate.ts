@@ -33,6 +33,9 @@ export function validate(schemas: RequestSchemas) {
       if (!result.success) {
         issues.push(...formatZodIssues(result.error));
       } else {
+        // In Express 5, `req.query` is a prototype getter without a setter, so
+        // direct assignment fails silently; define an own property to store the
+        // coerced/validated query object.
         Object.defineProperty(req, "query", {
           value: result.data,
           writable: true,

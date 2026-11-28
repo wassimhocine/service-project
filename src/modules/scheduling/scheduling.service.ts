@@ -48,6 +48,8 @@ function formatTime(value: Date | null): string | null {
   return value ? value.toISOString().slice(11, 16) : null;
 }
 
+// Always returns all 7 days (Sun=0..Sat=6); any day omitted from the DB is
+// represented as closed so clients receive a predictable weekly grid.
 function normalizeWorkingHours(rows: BusinessWorkingHours[]): NormalizedWorkingHours[] {
   return DEFAULT_WEEK.map((dayOfWeek) => {
     const row = rows.find((entry) => entry.dayOfWeek === dayOfWeek);
@@ -294,6 +296,8 @@ export async function deleteException(
 
 type Slot = { start: number; end: number };
 
+// Slices the intersection of business & staff hours into contiguous
+// `durationMinutes` slots, skipping any slot that overlaps a blocked range.
 function generateSlots(schedule: DaySchedule, durationMinutes: number): Slot[] {
   if (schedule.closed || !schedule.businessWindow || !schedule.staffWindow) {
     return [];
@@ -422,6 +426,8 @@ export async function getAvailability(
 
   const now = Date.now();
 
+  // Union free slots across all eligible staff members, keyed by UTC start
+  // instant, so each returned slot lists every staff member free at that time.
   const slotsByStart = new Map<
     string,
     { startTime: string; endTime: string; staffIds: Set<string> }

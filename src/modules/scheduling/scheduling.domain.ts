@@ -70,6 +70,8 @@ export function getZonedParts(date: Date, timeZone: string) {
   };
 }
 
+// Computes the timezone's offset from UTC (in ms) at a given instant by
+// formatting that instant in the target timezone and comparing it against UTC.
 function getTimeZoneOffsetMs(date: Date, timeZone: string): number {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone,
@@ -98,7 +100,9 @@ function getTimeZoneOffsetMs(date: Date, timeZone: string): number {
 
 /**
  * Converts a wall-clock time in the business timezone to a UTC instant.
- * Handles standard DST offsets by re-checking the offset once.
+ * Starts by treating the local wall-clock time as UTC (`guess`), subtracts the
+ * timezone offset, and re-checks the offset once so times near DST transitions
+ * resolve to the right UTC instant.
  */
 export function zonedDateTimeToUtc(
   dateKey: string,
@@ -121,6 +125,14 @@ export function zonedDateTimeToUtc(
   return new Date(timestamp);
 }
 
+/**
+ * Resolves the effective working schedule for a staff member on a given date.
+ * Precedence:
+ * 1. Business-wide HOLIDAY closes the whole day.
+ * 2. SPECIAL_HOURS override normal weekly hours (separately for business and staff).
+ * 3. Staff without any saved weekly hours inherit the business window.
+ * 4. Staff TIME_OFF ranges (or a full-day `null` block) carve out unavailable windows.
+ */
 export async function resolveDaySchedule(
   db: PrismaLike,
   businessId: string,
@@ -252,6 +264,7 @@ export async function assertWithinSchedule(
     throw new AppError("The staff member is not working at the selected time", 409, "CONFLICT");
   }
 
+  // Effective bookable window is the intersection of business hours and staff hours.
   const windowStart = Math.max(schedule.businessWindow.start, schedule.staffWindow.start);
   const windowEnd = Math.min(schedule.businessWindow.end, schedule.staffWindow.end);
 

@@ -124,6 +124,8 @@ export async function updateService(
   });
 }
 
+// Soft-deactivates the service instead of deleting it so historical
+// appointments referencing this service remain intact (FK uses RESTRICT).
 export async function deactivateService(
   userId: string,
   businessId: string,

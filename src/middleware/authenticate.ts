@@ -3,6 +3,9 @@ import jwt from "jsonwebtoken";
 import { config } from "../config/index.js";
 import { AppError } from "../errors/index.js";
 
+// Verifies the Bearer JWT and attaches `req.user`. Roles are intentionally NOT
+// checked here because they are scoped per business in `BusinessMembership` and
+// validated in the service layer.
 export function authenticate(req: Request, _res: Response, next: NextFunction): void {
   const authHeader = req.headers.authorization;
 

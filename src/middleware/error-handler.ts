@@ -21,6 +21,9 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     return;
   }
 
+  // Translate common Prisma database errors into clean HTTP responses so raw
+  // ORM errors never leak to API clients (P2002: unique violation, P2025: record
+  // not found, P2023: malformed UUID/column value).
   if (err instanceof Prisma.PrismaClientKnownRequestError) {
     if (err.code === "P2002") {
       const fields = Array.isArray(err.meta?.target) ? (err.meta.target as string[]).join(", ") : "field";

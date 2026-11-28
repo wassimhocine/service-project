@@ -14,12 +14,15 @@ import { logger } from "./utils/logger.js";
 
 export const app = express();
 
+// Middleware order matters:
+// 1. Request logging, CORS, and JSON parsing run before all routes.
+// 2. Swagger UI gets a relaxed CSP so its inline scripts render, while full
+//    Helmet headers apply to every route registered after it.
+// 3. 404 and global error handlers must be registered last.
 app.use(pinoHttp({ logger }));
 app.use(cors());
 app.use(express.json());
 
-// Relax CSP only on Swagger UI so its inline assets render, keeping all other
-// Helmet headers intact across the entire application.
 app.use(
   "/api-docs",
   helmet({ contentSecurityPolicy: false }),

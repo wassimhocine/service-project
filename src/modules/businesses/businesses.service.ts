@@ -340,6 +340,8 @@ export async function updateMember(
   });
 }
 
+// Public read-only directory: only ACTIVE businesses and non-sensitive fields
+// are exposed (never memberships, customers, or suspended tenants).
 export async function listPublicBusinesses(query: ListPublicBusinessesQueryInput) {
   const where: Prisma.BusinessWhereInput = { status: "ACTIVE" };
 
@@ -376,6 +378,8 @@ export async function listPublicBusinesses(query: ListPublicBusinessesQueryInput
   };
 }
 
+// Public browsing page by slug: returns only ACTIVE businesses, active
+// services, normalized 7-day hours, and public staff display info (no emails/phones).
 export async function getPublicBusinessBySlug(slug: string) {
   const business = await prisma.business.findUnique({
     where: { slug: slug.toLowerCase() },

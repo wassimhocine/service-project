@@ -21,6 +21,8 @@ export async function createCustomer(
 
   const email = input.email.toLowerCase();
 
+  // Customer emails are unique per business (not globally), so the same person
+  // can be a customer at multiple businesses independently.
   const existingCustomer = await prisma.customer.findFirst({
     where: {
       businessId,
@@ -32,6 +34,9 @@ export async function createCustomer(
     throw new AppError("A customer with this email already exists in this business", 409, "CONFLICT");
   }
 
+  // If no userId was supplied, automatically link this customer record to an
+  // existing platform account with the same email so future self-service
+  // bookings attach to the same CRM record.
   let linkedUserId = input.userId;
   if (!linkedUserId) {
     const existingUser = await prisma.user.findUnique({

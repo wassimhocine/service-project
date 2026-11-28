@@ -57,7 +57,9 @@ businessesRouter.patch(
   businessesController.updateMember
 );
 
-// Nested tenant-scoped feature routers
+// Nested tenant-scoped routers inherit `authenticate` and `:id` UUID validation
+// from this router. Each child router uses `Router({ mergeParams: true })` so
+// `:id` stays accessible as `req.params.id`.
 businessesRouter.use("/:id/customers", businessIdParams, customersRouter);
 businessesRouter.use("/:id/staff", businessIdParams, staffRouter);
 businessesRouter.use("/:id/appointments", businessIdParams, appointmentsRouter);

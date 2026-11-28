@@ -1,6 +1,9 @@
 import { AppError } from "../errors/index.js";
 import { prisma } from "../infrastructure/prisma.js";
 
+// Service-layer multi-tenant authorization helpers. Kept out of Express
+// middleware so middleware remains stateless and free of database access.
+
 export async function verifyMemberAccess(userId: string, businessId: string) {
   const caller = await prisma.businessMembership.findUnique({
     where: {

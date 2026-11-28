@@ -41,6 +41,8 @@ const staffInclude = {
 
 type StaffRecord = Prisma.BusinessMembershipGetPayload<{ include: typeof staffInclude }>;
 
+// Postgres TIME(0) columns are returned by Prisma as Date objects anchored at
+// 1970-01-01 UTC; slice the ISO string to expose plain "HH:MM" values.
 function formatTime(value: Date | null): string | null {
   return value ? value.toISOString().slice(11, 16) : null;
 }
@@ -239,6 +241,8 @@ export async function assignServices(
     }
   }
 
+  // Full-replace semantics: delete existing assignments and insert the new set
+  // atomically so partial updates never leave stale or half-applied rows.
   await prisma.$transaction([
     prisma.staffService.deleteMany({ where: { staffId: staff.id } }),
     ...(serviceIds.length > 0
